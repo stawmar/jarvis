@@ -141,6 +141,11 @@ def combine(documents, fid):
         conc_by_case[row.get("caseNumber")].append(row)
 
     output_cases = []
+
+    # Dokumenty, dla których OCR nie rozpoznał sygnatury.
+    # Zachowujemy je do ręcznej identyfikacji.
+    documents_without_case_number = []
+
     seen = set()
     for doc in documents:
         if doc.get("status") != "OK":
@@ -148,7 +153,36 @@ def combine(documents, fid):
         extracted = doc.get("data") or {}
         case_number = extracted.get("caseNumber")
         if not case_number:
-            print(f"UWAGA: brak numeru sprawy: {doc.get('filename')}")
+
+            # Zachowujemy dokument bez tworzenia fikcyjnej sygnatury.
+            documents_without_case_number.append({
+                "caseNumber": None,
+                "sourceDocument": doc.get("filename"),
+                "source": extracted.get("source"),
+                "internalNumber": extracted.get("internalNumber"),
+
+                # Zachowujemy wszystkie dane rozpoznane przez skaner.
+                "scanData": extracted,
+
+                # Kandydaci i oryginalny fragment OCR do weryfikacji.
+                "ocrReview": build_ocr_context(doc),
+                "ocrWarnings": doc.get("warnings") or [],
+                "sourceOcrText": doc.get("ocrText") or "",
+
+                # Informacja dla przyszłego formularza GUI.
+                "fieldIssues": [{
+                    "field": "caseNumber",
+                    "status": "MISSING",
+                    "message": "Nie rozpoznano sygnatury sprawy."
+                }],
+
+                # Dokument wymaga ręcznego zatwierdzenia.
+                "approved": False
+            })
+
+            print(f"UWAGA: dokument bez sygnatury: {doc.get('filename')}")
+
+            # Nie próbujemy automatycznie łączyć go z FID.
             continue
 
         charts = chrom_by_case[case_number]
@@ -239,7 +273,11 @@ def combine(documents, fid):
     unmatched = sorted(
         ((set(chrom_by_case) | set(conc_by_case)) - seen) - {None}
     )
-    return {"cases": output_cases, "fidCasesWithoutDocument": unmatched}
+    return {
+        "cases": output_cases,
+        "fidCasesWithoutDocument": unmatched,
+        "documentsWithoutCaseNumber": documents_without_case_number
+    }
 
 def prepare_biological_cases(data):
     # Sprawdzamy strukturę danych otrzymanych ze skanera.
