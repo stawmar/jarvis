@@ -168,6 +168,13 @@ def analysis_of(cover, docx_text, filename, source):
     alternate = form_scope(cover)
     combined = scope + " " + alternate
     alc = bool(re.search(r"alkohol|etanol", combined))
+    # Rozpoznajemy badanie karboksyhemoglobiny w treści dokumentu.
+    # Obsługiwane oznaczenia: karboksyhemoglobina, COHb, CO-Hb, HbCO.
+    # Nie wystarczy samo "CO" w nazwie pliku.
+    cohb = bool(re.search(
+        r"\bkarboksyhemoglobin\w*\b|\bco[\s-]?hb\b|\bhb[\s-]?co\b",
+        combined
+    ))
     # Rozpoznajemy badanie narkotykowe również po nazwach substancji.
     narc = bool(re.search(
         r"odurza|odurzaj|narkot|psychotrop|\bthc\b|\bamfetamin\w*",
@@ -249,8 +256,13 @@ def analysis_of(cover, docx_text, filename, source):
         # Uzupełniamy zakres badania, a nie wynik stężenia.
         alc = alc_from_order
 
-    return {"alcohol": alc, "narcotics": narc,
-            "narcoticsPanel": panel, "panelSource": panel_source}
+    return {
+        "alcohol": alc,  # Badanie alkoholu
+        "narcotics": narc,  # Badanie środków odurzających
+        "cohb": cohb,  # Badanie karboksyhemoglobiny
+        "narcoticsPanel": panel,  # Wariant panelu narkotykowego
+        "panelSource": panel_source
+    }
 
 
 def person_from_cover(cover, sample_list, source):
@@ -367,7 +379,7 @@ def scan_file(stem, docx_path, pdf_path):
         warnings.append("Nie odczytano numeru próbki z formularza/pisma przewodniego")
     if scope["narcotics"] and scope["narcoticsPanel"] == "nieustalony":
         warnings.append("Nie ustalono wariantu procedury narkotykowej")
-    if not scope["alcohol"] and not scope["narcotics"]:
+    if not scope["alcohol"] and not scope["narcotics"] and not scope["cohb"]:
         warnings.append("Nie odczytano jednoznacznie zakresu analiz")
     if source == "BES" and cover_cases and post_cases and cover_cases[0] != post_cases[0]:
         warnings.append("Rozbieżne sygnatury na piśmie BES i postanowieniu")
@@ -423,7 +435,16 @@ def main():
                 data.append(result)
                 num = result["caseNumber"] or "bez sygnatury Ds"
                 scope = result["analysis"]
-                kind = "+".join(k for k, enabled in (("alko", scope["alcohol"]), ("narko", scope["narcotics"])) if enabled) or "nieznany"
+                # Budujemy listę badań rozpoznanych w dokumencie.
+                kind = "+".join(
+                    name
+                    for name, enabled in (
+                        ("alko", scope["alcohol"]),
+                        ("narko", scope["narcotics"]),
+                        ("cohb", scope["cohb"])
+                    )
+                    if enabled
+                ) or "nieznany"
                 print(f"{stem} | {result['source']} | {num} | {len(result['sampleIdentifiers'])} próbek | {kind} | {len(result['warnings'])} uwag")
                 for w in result["warnings"]:
                     print("  !", w)
