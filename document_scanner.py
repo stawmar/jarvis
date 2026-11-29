@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""JARVIS v5 — konserwatywny skaner dowodów rzeczowych z DOCX po OCR.
+"""JARVIS — bezpieczny skaner dowodów rzeczowych z dokumentów DOCX po OCR.
 
 Kontrakt z case_importer.py pozostaje bez zmian:
     [{"filename", "status", "data": {"source", "caseNumber", "internalNumber",
@@ -40,7 +40,7 @@ EXPLICIT = re.compile(
 # Granice pozycji ograniczają dopasowanie do faktycznej listy, a nie wag.
 ENUMERATED = re.compile(
     rf'(?:(?<=^)|(?<=[\n;])|(?<=\s[-•*«])|(?<=\s[e]))'
-    rf'\s*(?P<number>{NUMBER})\s*[).,:;–—-]\s*(?!\d)', re.I | re.M
+    rf'\s*(?P<number>{NUMBER})\s*[).,:;–—-]\s*', re.I | re.M
 )
 
 # Rzeczownik/typ materiału daje pewność, że to opis fizycznego przedmiotu.
@@ -60,9 +60,9 @@ PHYSICAL_HEADINGS = re.compile(
     r'przedmioty\s+przekazane\s+do\s+badan)\b', re.I
 )
 
-# Zamknięcie listy przy przejściu do części formalnej dokumentu.
-# Nie kończymy wykazu na stopce z danymi BES, ponieważ OCR
-# może umieścić ją między pozycjami na granicy stron.
+# Zamknięcie listy nawet wewnątrz jednego ogromnego akapitu OCR.
+# „kserokopię postanowienia” nie kończy wykazu, dlatego szukamy
+# formalnych nagłówków dopiero ZA początkiem listy.
 SECTION_END = re.compile(
     r'\b(?:z\s+powazaniem|z\s+wyrazami\s+szacunku|'
     r'oswiadczenie\s+zleceniobiorcy|oswiadczenie\s+zleceniodawcy|'
@@ -70,16 +70,6 @@ SECTION_END = re.compile(
     r'postanowienie\s+w\s+przedmiocie|'
     r'odpis\s+postanowienia|'
     r'(?<!kserokopii\s)POSTANOWIENIE\b)', re.I
-)
-
-# Stopka może wystąpić WEWNĄTRZ wykazu dowodów (np. między nr 12 i 13).
-# Nie kończymy na niej całej sekcji — ucinamy wyłącznie opis bieżącego dowodu.
-DESCRIPTION_FOOTER = re.compile(
-    r'\b(?:biuro\s+ekspertyz\s+sadowych\s+sp\.?\s*z\s*o\.?\s*o\.?|'
-    r'regon\s*[:\-]|krs\s*[:\-]|'
-    r'\(?opis\s+problemu\s*/\s*metoda\s+badawcza|'
-    r'\(?ilosc\s+analiz\b|'
-    r'\(?ilość\s+analiz\b)', re.I
 )
 
 PACKAGE = re.compile(
@@ -149,7 +139,7 @@ def extract_section(text, source):
     """Wyodrębnia sam wykaz dowodów, również z JEDNEGO akapitu OCR.
 
     W dokumentach ZLO formalne pola 1–10 nie są wykazem dowodów.
-    ZLO analizujemy tylko w polu materiału, bez pól cen i terminów.
+    ZLO z materiałem rzeczowym, bez jawnych numerów, trafia do weryfikacji.
     """
     normalized = norm(text)
     # W BES podstawą jest lista w piśmie przewodnim, nie pytania biegłego.
@@ -209,34 +199,15 @@ def extract_evidence(text, source=None, filename=''):
             candidates.append(entry)
 
     section = extract_section(text, source)
-
-    # ZLO: wyłącznie pole nr 3 formularza, przed polem nr 4.
-    # Numerów ceny, podatku i terminów nie traktujemy jak dowodów.
-    if section is None and source == 'ZLO':
-        normalized = norm(text)
-        heading = re.search(
-            r'material\s+do\s+badan|material\s+for\s+examination',
-            normalized
-        )
-        if heading:
-            tail = normalized[heading.start():heading.start() + 1800]
-            next_field = re.search(
-                r'\b4\s*[.]\s*cena\s+netto|'
-                r'\bnet\s+price|'
-                r'\boswiadczenie\s+zleceniobiorcy',
-                tail
-            )
-            if next_field:
-                tail = tail[:next_field.start()]
-            # Rzeczowy charakter materiału wynika z treści, nie z nazwy.
-            if re.search(
-                r'\b(?:susz\w*|prosz\w*|hasz\w*|amfetamin\w*|'
-                r'konopi\w*|substancj\w*|tabletk\w*|narkotyk\w*)\b',
-                tail
-            ):
-                section = tail
-
     if not section:
+        # Materiał rzeczowy ZLO w formularzu nie ma automatycznie numeru.
+        if source == 'ZLO' and PHYSICAL_NAME.search(norm(filename)):
+            material = re.search(r'(?:material\s+do\s+badan|material\s+for\s+examination)'
+                                 r'.{0,170}', norm(text), re.I | re.S)
+            if material:
+                candidate(material.group(0), 'Materiał rzeczowy ZLO — numer dowodu do ustalenia')
+        if candidates:
+            warnings.append('Niejednoznaczne fragmenty OCR — sprawdź reviewCandidates')
         if source == 'BES' and PHYSICAL_NAME.search(norm(filename)):
             warnings.append('Nazwa sugeruje dowody rzeczowe; brak pewnego wykazu w piśmie')
         return [], warnings, candidates
@@ -247,11 +218,7 @@ def extract_evidence(text, source=None, filename=''):
     # zachowujemy go do ręcznej oceny. Nie nadajemy mu numeru na siłę.
     if markers:
         unnumbered_prefix = section[:markers[0][0]]
-        # ZLO: sam opis pola «SUSZ» przed etykietą «ślad nr 1»
-        # nie oznacza odrębnego dowodu i nie wymaga ostrzeżenia.
-        if physical_description(unnumbered_prefix) and not (
-            source == 'ZLO' and 'material do badan' in norm(unnumbered_prefix)
-        ):
+        if physical_description(unnumbered_prefix):
             candidate(
                 unnumbered_prefix[-350:],
                 'Opis materiału przed pierwszym rozpoznanym numerem'
@@ -260,12 +227,6 @@ def extract_evidence(text, source=None, filename=''):
     for index, (start, end, number, explicit) in enumerate(markers):
         next_start = markers[index + 1][0] if index + 1 < len(markers) else len(section)
         description = clean(section[end:next_start]).strip(' ,;:|–—-')
-        # Stopka/sekcja formularza jest częścią tego samego akapitu OCR,
-        # lecz nie opisem przedmiotu. Nie wolno przy tym odcinać dowodów
-        # pojawiających się dalej (np. nr 13 i 14 na kolejnej stronie).
-        footer = DESCRIPTION_FOOTER.search(norm(description))
-        if footer:
-            description = description[:footer.start()].rstrip(' .;,–—-()')
         # Odrzucamy artefakt „; e” pozostały po znaczniku kolejnej pozycji.
         description = re.sub(r'(?:[;,.]\s*)?[e«•]\s*$', '', description).strip(' ;,')
         # Opis jednego przedmiotu nie może być całym późniejszym dokumentem.
@@ -295,21 +256,6 @@ def extract_evidence(text, source=None, filename=''):
                 candidate(part, 'Opakowanie lub substancja bez jednoznacznego numeru')
     elif not markers and physical_description(section):
         candidate(section[:350], 'Opis materiału rzeczowego bez numeru dowodu')
-
-    # Nazwa pliku NIE jest źródłem dowodów, ale może ujawnić niekompletną
-    # numerację, której OCR nie wskazał jako błędnej (np. 12 z 14 pozycji).
-    # Dotyczy wyraźnych nazw z liczbą >= 3; to wyłącznie sygnał do kontroli.
-    if source == 'BES':
-        hints = [int(value) for value in re.findall(
-            r'(?<!\d)(\d{1,3})\s*x\s*(?:susz|amfa|dop|hasz|mdma)',
-            norm(filename), flags=re.I
-        )]
-        if hints and sum(hints) >= 3 and len(evidence) != sum(hints):
-            warnings.append(
-                f'Nazwa pliku sugeruje {sum(hints)} próbek/pozycji, '
-                f'odczytano {len(evidence)} numerowanych dowodów — '
-                'sprawdź kompletność (liczby te mogą oznaczać różne rzeczy)'
-            )
 
     if candidates:
         warnings.append('Niejednoznaczne fragmenty OCR — sprawdź reviewCandidates')
