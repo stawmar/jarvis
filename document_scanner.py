@@ -231,6 +231,14 @@ def extract_evidence(text, source=None, filename=''):
         description = clean(section[end:next_start]).strip(' ,;:|–—-')
         # Odrzucamy artefakt „; e” pozostały po znaczniku kolejnej pozycji.
         description = re.sub(r'(?:[;,.]\s*)?[e«•]\s*$', '', description).strip(' ;,')
+        # Odcinamy stopkę firmową, która mogła zostać
+        # sklejona przez OCR z opisem ostatniego dowodu.
+        description = re.split(
+            r'\bBiuro\s+Ekspertyz\s+Sądowych\b',  # Początek stopki BES
+            description,  # Oryginalny opis dowodu
+            maxsplit=1,  # Dzielimy tylko przy pierwszym trafieniu
+            flags=re.I  # Ignorujemy wielkość liter
+        )[0].strip()  # Zachowujemy tekst przed stopką
         # Opis jednego przedmiotu nie może być całym późniejszym dokumentem.
         # Jeśli OCR łączy dwie pozycje bez poprawnego znacznika, nie zgadujemy.
         if len(description) > 450:
