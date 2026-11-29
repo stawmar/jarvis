@@ -21,9 +21,17 @@ SOURCE = Path(
 )
 DEST = Path("cases/biological_scan.json")
 
+# Rozpoznajemy laboratoryjne identyfikatory próbek.
+# Nie ograniczamy się do konkretnych przedrostków województw.
 SAMPLE_RE = re.compile(
-    r"(?<![A-Z0-9])(?:LU|WR|ST)\s*[-–—]?\s*\d{2}[\s.\-_–—]*\d{4,6}(?!\d)",
-    re.IGNORECASE,
+    r"(?<![A-Z0-9])"          # Nie zaczynamy wewnątrz innego identyfikatora
+    r"[A-Z]{2,5}"             # Przedrostek 2–5 liter: LU, KI, RA, PROK...
+    r"[-–—]?"                 # Opcjonalny myślnik po przedrostku
+    r"\d{2}"                  # Dwucyfrowy rok
+    r"[\s.\-_–—]*"            # Separator przed numerem seryjnym
+    r"\d{4,7}"                # Numer seryjny: 4–7 cyfr
+    r"(?![A-Z0-9])",          # Koniec identyfikatora
+    re.IGNORECASE
 )
 DATE_SAMPLE_RE = re.compile(
     r"(?<!\d)\d{2}[/-]\d{2}[/-]\d{4}\s*\[\s*[A-Z]{2,8}\s*\]",
@@ -100,7 +108,9 @@ def norm_sample(s):
     # Numery laboratoryjne, np. WR25-003734.
     s = re.sub(r"\s*[-–—]\s*", "-", s)
     s = re.sub(
-        r"^([A-Z]{2})[._-]?(\d{2})[._-]+(\d{4,6})$",
+        # Normalizacja obejmuje również przedrostki PROK
+        # i numery seryjne o różnej długości.
+        r"^([A-Z]{2,5})[._-]?(\d{2})[._-]+(\d{4,7})$",
         r"\1\2-\3",
         s
     )

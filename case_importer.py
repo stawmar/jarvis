@@ -140,6 +140,22 @@ def combine(documents, fid):
     for row in concentrations:
         conc_by_case[row.get("caseNumber")].append(row)
 
+    # Liczymy wystąpienia sygnatur w poprawnie odczytanych dokumentach.
+    case_counts = Counter(
+        (doc.get("data") or {}).get("caseNumber")
+        for doc in documents
+        if doc.get("status") == "OK"
+        and (doc.get("data") or {}).get("caseNumber")
+    )
+
+    # Sygnatury występujące w więcej niż jednym dokumencie
+    # wymagają ręcznej identyfikacji przed dopasowaniem FID.
+    ambiguous_cases = {
+        number
+        for number, count in case_counts.items()
+        if count > 1
+    }
+
     output_cases = []
 
     # Dokumenty, dla których OCR nie rozpoznał sygnatury.
@@ -185,14 +201,34 @@ def combine(documents, fid):
             # Nie próbujemy automatycznie łączyć go z FID.
             continue
 
-        charts = chrom_by_case[case_number]
-        values = conc_by_case[case_number]
-        count_matches = len(charts) == len(values)
-        identifiers_match = Counter(map(evidence_id, charts)) == Counter(
-            map(evidence_id, values)
+        # Sprawdzamy, czy sygnatura identyfikuje tylko jeden dokument.
+        ambiguous = case_number in ambiguous_cases
+
+        # Nie przypisujemy automatycznie FID, jeśli sygnatura
+        # występuje w kilku dokumentach.
+        charts = [] if ambiguous else chrom_by_case[case_number]
+        values = [] if ambiguous else conc_by_case[case_number]
+
+        # W przypadku konfliktu blokujemy pozytywną walidację FID.
+        count_matches = (
+            not ambiguous and len(charts) == len(values)
+        )
+
+        # Sprawdzamy zgodność identyfikatorów chromatogramów
+        # i stężeń tylko przy jednoznacznej sygnaturze.
+        identifiers_match = (
+            not ambiguous
+            and Counter(map(evidence_id, charts))
+            == Counter(map(evidence_id, values))
         )
 
         warnings = []
+        # Informujemy użytkownika o zablokowanym dopasowaniu.
+        if ambiguous:
+            warnings.append(
+                "FID wymaga ręcznego przypisania — "
+                "sygnatura występuje w kilku dokumentach."
+            )
         if case_number in seen:
             warnings.append("Powtórzony numer sprawy w dokumentach OCR")
         seen.add(case_number)
