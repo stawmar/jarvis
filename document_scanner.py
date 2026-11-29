@@ -40,7 +40,9 @@ EXPLICIT = re.compile(
 # Granice pozycji ograniczają dopasowanie do faktycznej listy, a nie wag.
 ENUMERATED = re.compile(
     rf'(?:(?<=^)|(?<=[\n;])|(?<=\s[-•*«])|(?<=\s[e]))'
-    rf'\s*(?P<number>{NUMBER})\s*[).,:;–—-]\s*', re.I | re.M
+    # Nie dopuszczamy do odczytania części liczby dziesiętnej
+    # jako numeru dowodu, np. "14" z masy "14,96 g".
+    rf'\s*(?P<number>{NUMBER})(?![.,]\d)\s*[).,:;–—-]\s*', re.I | re.M
 )
 
 # Rzeczownik/typ materiału daje pewność, że to opis fizycznego przedmiotu.
