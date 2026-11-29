@@ -176,6 +176,23 @@ def combine(documents, fid):
                 "approved": False,
             })
 
+        # Pobieramy fragmenty OCR wymagające ręcznej weryfikacji.
+        candidates = doc.get("reviewCandidates") or []
+
+        # Przygotowujemy listę problemów dla GUI JARVIS-a.
+        evidence_issues = []
+
+        # Zgłaszamy problem wyłącznie wtedy, gdy są kandydaci.
+        if candidates:
+            evidence_issues.append({
+                "field": "evidenceFromOcr",
+                "status": "REVIEW",
+                "message": (
+                    f"Fragmenty OCR do weryfikacji: {len(candidates)}. "
+                    "Sprawdź numery i opisy dowodów."
+                )
+            })
+
         fid_results = []
         for row in values:
             sample = evidence_id(row)
@@ -203,6 +220,8 @@ def combine(documents, fid):
             # Pełny tekst OCR do ewentualnego podglądu i kopiowania.
             "sourceOcrText": doc.get("ocrText", ""),
             "evidenceFromOcr": evidence,
+            # Problemy do ręcznego rozstrzygnięcia w GUI.
+            "fieldIssues": evidence_issues,
             # Lista próbek biologicznych — na razie pusta.
             # Ta sama sprawa może zawierać również materiał biologiczny.
             "biologicalSamples": [],
