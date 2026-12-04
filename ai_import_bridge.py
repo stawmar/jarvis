@@ -90,6 +90,61 @@ def ai_status(extracted: dict):
     ) else "REVIEW"
 
 
+def biological_sample_conflicts(source: str, extracted: dict, index: dict):
+    """Wykrywa rozbieżności numerów AI względem lokalnego wykazu próbek.
+
+    Samo znalezienie numeru w postanowieniu nie potwierdza przekazania
+    materiału. Funkcja tworzy tylko ostrzeżenia, niczego nie dopisuje.
+    """
+    matches = index.get(("biologicalCases", source), [])
+    if len(matches) != 1:
+        return ["Brak jednoznacznego wpisu biologicznego do porównania"]
+
+    biological = matches[0]
+
+    # Normalizujemy jedynie wielkość liter i zewnętrzne spacje.
+    # Nie poprawiamy OCR na zgadywane oznaczenia próbek.
+    def as_ids(values):
+        return {
+            value.strip().upper()
+            for value in (values or [])
+            if isinstance(value, str) and value.strip()
+        }
+
+    local_ids = as_ids(biological.get("sampleIdentifiers"))
+    post_ids = as_ids(biological.get("postSampleIdentifiers"))
+    ai_ids = as_ids([
+        sample.get("identifier")
+        for sample in extracted.get("samples", [])
+        if isinstance(sample, dict)
+    ])
+
+    # Zbiór numerów nie kasuje informacji o krew/mocz: dwie pozycje
+    # z tym samym numerem pozostają w extracted.samples.
+    extra_ai = sorted(ai_ids - local_ids)
+    missing_ai = sorted(local_ids - ai_ids)
+    post_only = sorted((ai_ids - local_ids) & post_ids)
+
+    issues = []
+    if extra_ai:
+        issues.append(
+            "AI wskazało numery bez potwierdzenia w lokalnym wykazie próbek: "
+            + ", ".join(extra_ai)
+        )
+    if post_only:
+        issues.append(
+            "Numer występuje w postanowieniu, ale nie w lokalnym wykazie "
+            "próbek — zweryfikuj, czy materiał faktycznie przekazano: "
+            + ", ".join(post_only)
+        )
+    if missing_ai:
+        issues.append(
+            "AI pominęło numery rozpoznane lokalnie: "
+            + ", ".join(missing_ai)
+        )
+    return issues
+
+
 def attach_ai(local: dict, ai_dir: Path):
     """Dołącza tylko propozycje do rekordów z jednoznaczną nazwą DOCX."""
     if not isinstance(local, dict):
@@ -136,6 +191,11 @@ def attach_ai(local: dict, ai_dir: Path):
             skipped["kilka wyników AI dla jednego DOCX"] += 1
             continue
         data = candidates[0]
+        # Tę samą rozbieżność oznaczamy w obu grupach importu.
+        # Dzięki temu rekord rzeczowy nie pozostanie pozornie bez uwag.
+        sample_issues = biological_sample_conflicts(
+            source, data["extracted"], index
+        )
         updated = False
         for group in ("cases", "biologicalCases"):
             targets = index.get((group, source), [])
@@ -152,7 +212,7 @@ def attach_ai(local: dict, ai_dir: Path):
             extracted = data["extracted"]
             ai_case = (extracted.get("caseNumber") or {}).get("value")
             local_case = target.get("caseNumber")
-            conflicts = []
+            conflicts = list(sample_issues)
             if ai_case and local_case and ai_case.strip() != str(local_case).strip():
                 conflicts.append("Inna sygnatura: AI i skaner lokalny")
 
