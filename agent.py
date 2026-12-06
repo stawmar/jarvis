@@ -686,6 +686,54 @@ if "case_file" not in st.session_state:
 
             kind, selected_case = candidates[selected]
 
+            # Pobieramy wynik OpenAI przypisany do wybranego dokumentu.
+            ai = selected_case.get("aiReview")
+
+            if ai:
+                # Wyświetlamy dane AI w osobnym panelu.
+                with st.expander("Analiza OpenAI", expanded=True):
+
+                    st.write("**Status AI:**", ai.get("status", "REVIEW"))
+
+                    # Wyświetlamy konflikty między AI i lokalnym skanerem.
+                    for conflict in ai.get("conflicts") or []:
+                        st.warning(conflict)
+
+                    # Pobieramy informacje rozpoznane przez model.
+                    extracted = ai.get("extracted") or {}
+
+                    # Pokazujemy próbki i materiały biologiczne.
+                    st.write("**Rozpoznane próbki:**")
+
+                    for sample in extracted.get("samples", []):
+                        st.write(
+                            f"• {sample.get('identifier')} "
+                            f"— {sample.get('material')}"
+                        )
+
+                        # Ostrzegamy, jeśli cytat nie został potwierdzony.
+                        if not sample.get("quoteVerified"):
+                            st.warning("Niepotwierdzony fragment źródłowy próbki")
+
+                    # Pokazujemy rodzaje zleconych badań.
+                    st.write("**Zlecone badania:**")
+
+                    for test in extracted.get("requestedTests", []):
+                        st.write(f"• {test.get('kind')}")
+
+                        # Każde badanie kontrolujemy osobno.
+                        if not test.get("quoteVerified"):
+                            st.warning(
+                                f"Brak potwierdzenia cytatu: {test.get('kind')}"
+                            )
+
+                    # Przypominamy, że AI nie zatwierdza danych.
+                    st.info("Dane AI wymagają weryfikacji przed zatwierdzeniem.")
+
+            else:
+                # Brak analizy OpenAI nie blokuje lokalnego importu.
+                st.info("Brak analizy AI — dostępne dane ze skanerów lokalnych.")
+
             # Pokazujemy podstawowe informacje do weryfikacji.
             st.write(f"**Rodzaj:** {kind}")
             st.write(
