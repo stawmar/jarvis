@@ -609,7 +609,15 @@ if "case_file" not in st.session_state:
     # Propozycje spraw przygotowane przez skanery JARVIS
     # ---------------------------------------------------------
 
-    preview_file = BASE_DIR / "case_import_preview.json"
+    # Podgląd zawierający wyniki lokalnych skanerów oraz OpenAI.
+    ai_preview = BASE_DIR / "case_import_ai_preview.json"
+
+    # Dotychczasowy podgląd pochodzący wyłącznie z lokalnych skanerów.
+    local_preview = BASE_DIR / "case_import_preview.json"
+
+    # Preferujemy wynik połączony z AI, jeśli plik istnieje.
+    # W przeciwnym razie używamy danych lokalnych.
+    preview_file = ai_preview if ai_preview.is_file() else local_preview
 
     if preview_file.is_file():
 
