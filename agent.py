@@ -664,16 +664,30 @@ if "case_file" not in st.session_state:
 
             # Tworzymy etykiety wyświetlane na liście.
             def candidate_label(index):
+                # Pobieramy rodzaj sprawy i dane importu.
                 kind, case = candidates[index]
 
-                # Sygnatura może być nieobecna, szczególnie dla ZLO.
+                # Odczytujemy nazwę dokumentu źródłowego.
+                # Obsługujemy zarówno sprawy rzeczowe, jak i biologiczne.
+                filename = (
+                        (case.get("sourceFiles") or {}).get("docx")
+                        or case.get("sourceDocument")
+                        or case.get("document")
+                        or "Nieznany dokument"
+                )
+
+                # Pobieramy sygnaturę.
                 number = case.get("caseNumber") or "Bez sygnatury"
 
-                # Numery próbek są istotne dla spraw biologicznych.
-                samples = case.get("sampleIdentifiers", [])
+                # Pobieramy numery próbek ze skanera lokalnego.
+                samples = case.get("sampleIdentifiers") or []
                 sample_text = ", ".join(samples) if samples else "—"
 
-                return f"{index + 1}. {kind} | {number} | próbki: {sample_text}"
+                # Pokazujemy również nazwę dokumentu.
+                return (
+                    f"{index + 1}. {kind} | {filename} | "
+                    f"{number} | próbki: {sample_text}"
+                )
 
 
             # Wybieramy propozycję, ale jeszcze jej nie importujemy.
