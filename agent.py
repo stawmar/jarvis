@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 from uuid import uuid4
-
+from copy import deepcopy
 import streamlit as st
 
 
@@ -648,15 +648,100 @@ if "case_file" not in st.session_state:
                 started_keys.add(key)
 
         # Przygotowujemy listę propozycji bez rozpoczętych spraw.
-        candidates = [
-            (kind, case)
-            for kind, group in (
+        # Jeden dokument źródłowy = jedna propozycja w GUI.
+        merged_candidates = {}
+
+        for kind, group in (
                 ("Rzeczowa", preview.get("cases", [])),
                 ("Biologiczna", preview.get("biologicalCases", []))
-            )
-            for case in group
-            if import_key(case) not in started_keys
-        ]
+        ):
+            for record in group:
+                # Identyfikujemy dokument przez nazwę źródłową.
+                key = import_key(record)
+
+                # Nie pokazujemy dokumentów, których sprawy już rozpoczęto.
+                if key and key in started_keys:
+                    continue
+
+                # Nie łączymy dokumentów bez identyfikatora.
+                if not key:
+                    key = f"unknown:{kind}:{len(merged_candidates)}"
+
+                # Pierwszy rekord dokumentu zachowujemy jako podstawę.
+                if key not in merged_candidates:
+                    merged = deepcopy(record)
+
+                    # Zachowujemy oryginał do audytu i późniejszej weryfikacji.
+                    merged["sourceRecords"] = {kind: deepcopy(record)}
+                    merged_candidates[key] = (kind, merged)
+                    continue
+
+                # Drugi rekord pochodzi z innego skanera.
+                previous_kind, merged = merged_candidates[key]
+
+                # Zachowujemy cały oryginalny rekord drugiego skanera.
+                merged["sourceRecords"][kind] = deepcopy(record)
+
+                # Łączymy listy bez usuwania istniejących danych.
+                for field in (
+                        "biologicalSamples",
+                        "sampleIdentifiers",
+                        "postSampleIdentifiers",
+                        "fieldIssues",
+                        "ocrWarnings",
+                ):
+                    existing = merged.get(field) or []
+                    incoming = record.get(field) or []
+
+                    if not isinstance(existing, list) or not isinstance(incoming, list):
+                        continue
+
+                    for value in incoming:
+                        if value not in existing:
+                            existing.append(deepcopy(value))
+
+                    if existing:
+                        merged[field] = existing
+
+                # Uzupełniamy brakujące pola, ale nie nadpisujemy
+                # rozpoznanych wcześniej wartości.
+                for field in (
+                        "caseNumber",
+                        "internalNumber",
+                        "source",
+                        "sourceDocument",
+                        "sourceFiles",
+                        "evidenceFromOcr",
+                        "procedureVariant",
+                        "ocrReview",
+                        "sourceOcrText",
+                        "aiReview",
+                        "fid",
+                ):
+                    if merged.get(field) in (None, "", [], {}):
+                        value = record.get(field)
+
+                        if value not in (None, "", [], {}):
+                            merged[field] = deepcopy(value)
+
+                # Zachowujemy obie wersje sygnatury do kontroli.
+                first_number = (
+                    merged["sourceRecords"]
+                    .get("Rzeczowa", {})
+                    .get("caseNumber")
+                )
+                second_number = record.get("caseNumber")
+
+                if first_number and second_number and first_number != second_number:
+                    merged.setdefault("mergeWarnings", []).append(
+                        f"Różne zapisy sygnatury: {first_number} / {second_number}"
+                    )
+
+                # Jeden rekord zawiera teraz dane obu skanerów.
+                merged_candidates[key] = ("Rzeczowa + Biologiczna", merged)
+
+        # Przygotowujemy listę dla istniejącego selectboxa.
+        candidates = list(merged_candidates.values())
 
         if candidates:
             st.subheader("Sprawy rozpoznane przez JARVIS")
@@ -699,6 +784,10 @@ if "case_file" not in st.session_state:
             )
 
             kind, selected_case = candidates[selected]
+
+            # Informujemy o różnicach między skanerami.
+            for warning in selected_case.get("mergeWarnings", []):
+                st.warning(warning)
 
             # Pobieramy wynik OpenAI przypisany do wybranego dokumentu.
             ai = selected_case.get("aiReview")
@@ -766,8 +855,8 @@ if "case_file" not in st.session_state:
 
             st.write(f"**Pola wymagające weryfikacji:** {len(issues)}")
 
-            # W przypadku materiałów biologicznych pokazujemy numery próbek.
-            if kind == "Biologiczna":
+            # Pokazujemy próbki także dla dokumentów połączonych.
+            if kind in ("Biologiczna", "Rzeczowa + Biologiczna"):
 
                 # Numery próbek zachowujemy w oryginalnym formacie.
                 samples = selected_case.get("sampleIdentifiers") or []
