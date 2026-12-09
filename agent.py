@@ -592,10 +592,10 @@ def import_key(case):
     if name.lower().endswith((".docx", ".pdf")):
         name = name.rsplit(".", 1)[0]
 
-    # Rozróżniamy dokumenty biologiczne i rzeczowe.
-    kind = "bio" if "sampleIdentifiers" in case else "rzecz"
-
-    return f"{kind}:{name.casefold()}"
+    # Jeden dokument źródłowy = jeden identyfikator.
+    # Nie rozróżniamy skanera rzeczowego i biologicznego.
+    # Nazwa pliku jest podstawą identyfikacji, a nie sygnatura sprawy.
+    return name.casefold()
 
 # ---------------------------------------------------------
 # Wybór zapisanej sprawy
