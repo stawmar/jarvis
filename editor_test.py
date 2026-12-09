@@ -23,18 +23,32 @@ result = st_tui_editor(
     initial_value=initial_text,
     height="400px",
     initial_edit_type="wysiwyg",
-    theme="light",
+    theme="Dark",
     usage_statistics=False,
     key="jarvis_editor_test",
 )
 
-# Wyświetlamy Markdown zwracany przez komponent.
-# Nie zapisujemy jeszcze niczego w JSON-ie sprawy.
-if result and isinstance(result, dict):
-    markdown_text = result.get("markdown", "")
 
+# Sprawdzamy, co rzeczywiście zwraca edytor TUI.
+st.subheader("Diagnostyka edytora")
+st.write("Odpowiedź komponentu:", result)
+
+# Odczytujemy treść Markdown, jeśli komponent ją zwrócił.
+markdown_text = (
+    result.get("markdown")
+    if isinstance(result, dict)
+    else None
+)
+
+if markdown_text is not None:
+    # Renderujemy tekst z formatowaniem.
     st.subheader("Podgląd sformatowanego tekstu")
     st.markdown(markdown_text)
 
-    with st.expander("Zobacz zapis Markdown"):
+    # Pokazujemy surową zawartość Markdown.
+    with st.expander("Zobacz zapis Markdown", expanded=True):
         st.code(markdown_text, language="markdown")
+else:
+    # Komponent nie przekazał jeszcze treści do Pythona.
+    st.warning("Edytor nie zwrócił jeszcze danych Markdown.")
+
