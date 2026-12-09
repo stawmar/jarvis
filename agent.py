@@ -1003,9 +1003,37 @@ if "case_file" not in st.session_state:
                 case_number = data.get("caseNumber", "Bez sygnatury")
                 internal_number = data.get("internalNumber", "")
 
+                # Pobieramy oryginalną propozycję, z której utworzono sprawę.
+                import_source = data.get("importSource") or {}
+
+                # Szukamy nazwy dokumentu źródłowego.
+                source_files = import_source.get("sourceFiles") or {}
+
+                source_name = (
+                        import_source.get("sourceDocument")
+                        or source_files.get("docx")
+                        or import_source.get("document")
+                )
+
+                # Oznaczenie dokumentu to np. "BES 26k4" lub "ZLO 26-10-2026-KRO".
+                if source_name:
+                    filename = Path(source_name).stem
+                    parts = filename.split()
+
+                    # Bierzemy dwa pierwsze człony nazwy dokumentu.
+                    document_label = " ".join(parts[:2])
+                else:
+                    # Starsze lub ręcznie utworzone sprawy mogą nie mieć importSource.
+                    document_label = "Bez oznaczenia"
+
+                # Pozostałe informacje zapisanej sprawy.
+                case_number = data.get("caseNumber") or "Bez sygnatury"
+                internal_number = data.get("internalNumber") or "—"
+
+                # Etykieta sprawy widoczna przy wznawianiu pracy.
                 label = (
-                    f"{case_number} | {internal_number} "
-                    f"| {case_path.stem[:8]}"
+                    f"{document_label} | {case_number} | "
+                    f"{internal_number} | {case_path.stem[:8]}"
                 )
 
                 case_options[label] = case_path
