@@ -23,7 +23,7 @@ result = st_tui_editor(
     initial_value=initial_text,
     height="400px",
     initial_edit_type="wysiwyg",
-    theme="Dark",
+    theme="dark",
     usage_statistics=False,
     key="jarvis_editor_test",
 )
