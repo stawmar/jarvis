@@ -1261,8 +1261,28 @@ elif st.session_state.step == 2:
 
     show_ocr_review()
 
+    # Pobieramy dowody rzeczowe i aktualny indeks.
     evidence = st.session_state.evidence
     index = st.session_state.evidence_index
+
+    # Nie pozwalamy otworzyć formularza dowodów,
+    # jeżeli sprawa nie posiada dowodów rzeczowych.
+    if not evidence:
+        st.warning(
+            "Ta sprawa nie zawiera dowodów rzeczowych. "
+            "Formularz próbek biologicznych nie jest jeszcze dostępny."
+        )
+        st.stop()
+
+    # Zabezpieczamy się przed indeksem spoza listy dowodów.
+    if not 0 <= index < len(evidence):
+        st.error(
+            f"Nieprawidłowy indeks dowodu: {index}. "
+            "Sprawdź zapisany stan sprawy."
+        )
+        st.stop()
+
+    # Dopiero po sprawdzeniu odczytujemy wybrany dowód.
     item = evidence[index]
 
     # -----------------------------------------------------
