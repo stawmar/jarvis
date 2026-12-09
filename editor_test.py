@@ -33,10 +33,13 @@ result = st_tui_editor(
 st.subheader("Diagnostyka edytora")
 st.write("Odpowiedź komponentu:", result)
 
-# Odczytujemy treść Markdown, jeśli komponent ją zwrócił.
+# Pobieramy dane zwrócone przez edytor.
+content = result.get("content") if isinstance(result, dict) else None
+
+# Markdown znajduje się wewnątrz obiektu "content".
 markdown_text = (
-    result.get("markdown")
-    if isinstance(result, dict)
+    content.get("markdown")
+    if isinstance(content, dict)
     else None
 )
 
