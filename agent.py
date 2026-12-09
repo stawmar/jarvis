@@ -737,8 +737,28 @@ if "case_file" not in st.session_state:
                         f"Różne zapisy sygnatury: {first_number} / {second_number}"
                     )
 
-                # Jeden rekord zawiera teraz dane obu skanerów.
-                merged_candidates[key] = ("Rzeczowa + Biologiczna", merged)
+                # Sprawdzamy rzeczywistą zawartość połączonego rekordu.
+                has_evidence = bool(merged.get("evidenceFromOcr"))
+
+                # Wystarczy obecność próbek lub ich identyfikatorów.
+                has_biological = bool(
+                    merged.get("biologicalSamples")
+                    or merged.get("sampleIdentifiers")
+                )
+
+                # Klasyfikujemy według danych, nie liczby skanerów.
+                if has_evidence and has_biological:
+                    case_kind = "Rzeczowa + Biologiczna"
+                elif has_biological:
+                    case_kind = "Biologiczna"
+                elif has_evidence:
+                    case_kind = "Rzeczowa"
+                else:
+                    # Brak rozpoznanych dowodów nie oznacza,
+                    # że dokument rzeczywiście ich nie zawiera.
+                    case_kind = "Do weryfikacji"
+
+                merged_candidates[key] = (case_kind, merged)
 
         # Przygotowujemy listę dla istniejącego selectboxa.
         candidates = list(merged_candidates.values())
