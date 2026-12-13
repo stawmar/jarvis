@@ -3,7 +3,7 @@ from pathlib import Path
 from uuid import uuid4
 from copy import deepcopy
 import streamlit as st
-
+from st_tui_editor import st_tui_editor
 
 # ---------------------------------------------------------
 # Konfiguracja aplikacji
@@ -285,6 +285,13 @@ def load_case_data(case_file):
     st.session_state.internal_number = case_data.get("internalNumber", "")
     st.session_state.for_whom = case_data.get("forWhom", "")
     st.session_state.case_description = case_data.get("case", "")
+    # Wczytujemy sformatowany opis.
+    # Starsze sprawy nie mają jeszcze pola caseMarkdown,
+    # dlatego korzystamy wtedy z dotychczasowego opisu.
+    st.session_state.case_markdown = (
+            case_data.get("caseMarkdown")
+            or case_data.get("case", "")
+    )
     st.session_state.questions = case_data.get("questions", "")
 
     st.session_state.evidence = case_data.get("evidence", [])
@@ -328,6 +335,11 @@ def save_case_data():
     case_data["internalNumber"] = st.session_state.get("internal_number", "")
     case_data["forWhom"] = st.session_state.get("for_whom", "")
     case_data["case"] = st.session_state.get("case_description", "")
+    # Przechowujemy sformatowany opis niezależnie
+    # od dotychczasowego pola tekstowego.
+    case_data["caseMarkdown"] = st.session_state.get(
+        "case_markdown", ""
+    )
     case_data["questions"] = st.session_state.get("questions", "")
     case_data["evidence"] = st.session_state.evidence
 
@@ -1093,7 +1105,48 @@ if st.session_state.step == 1:
     case_number = st.text_input("Sygnatura sprawy", key="form_case_number")
     internal_number = st.text_input("Numer wewnętrzny", key="form_internal_number")
     for_whom = st.selectbox("Odbiorca raportu", ["BES", "ZLO"], key="form_for_whom")
-    case_description = st.text_area("Opis sprawy", key="form_case_description", height=180)
+
+    # Dotychczasowy opis zachowujemy dla zgodności
+    # ze starszą strukturą danych sprawy.
+    case_description = st.session_state.get("case_description", "")
+
+    st.markdown("**Opis sprawy**")
+
+    # Edytor WYSIWYG zapisujący treść jako Markdown.
+    editor_result = st_tui_editor(
+        initial_value=st.session_state.get(
+            "case_markdown", case_description
+        ),
+        height="350px",
+        initial_edit_type="wysiwyg",
+        theme="dark",
+        usage_statistics=False,
+        key=f"jarvis_case_editor_{st.session_state.case_id}",
+    )
+
+    # Komponent zwraca wynik w strukturze:
+    # {"content": {"markdown": "..."}}
+    content = (
+        editor_result.get("content")
+        if isinstance(editor_result, dict)
+        else None
+    )
+
+    # Aktualizujemy stan bez automatycznego zatwierdzania treści.
+    if isinstance(content, dict):
+        markdown_value = content.get("markdown")
+
+        if isinstance(markdown_value, str):
+            st.session_state.case_markdown = markdown_value
+
+    # Umożliwiamy zapis bez przechodzenia do kolejnego ekranu.
+    if st.button("Zapisz opis sprawy", key="save_case_markdown"):
+        if st.session_state.get("case_file"):
+            save_current_form()
+            st.success("Sformatowany opis zapisano w JSON sprawy.")
+        else:
+            st.warning("Najpierw utwórz sprawę, aby zapisać opis.")
+
     questions = st.text_area("Pytania", key="form_questions", height=220)
 
     # ---------------------------------------------------------
@@ -1272,6 +1325,11 @@ if st.session_state.step == 1:
             case_data["forWhom"] = for_whom
             case_data["case"] = case_description
             case_data["questions"] = questions
+
+            # Zapisujemy sformatowaną treść także przy przejściu dalej.
+            case_data["caseMarkdown"] = st.session_state.get(
+                "case_markdown", ""
+            )
 
             with open(case_file, "w", encoding="utf-8") as f:
                 json.dump(
