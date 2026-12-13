@@ -382,7 +382,30 @@ def scan_file(stem, docx_path, pdf_path):
             "Nie rozpoznano rodzaju materiału biologicznego — sprawdź dokument"
         )
 
-    only_post = sorted(set(post_ids) - set(form_ids)) if form_ids else []
+    # Normalizujemy numery wyłącznie na potrzeby porównania.
+    # Oryginalnych numerów nie zmieniamy.
+    def normalize_sample_id(value):
+        # Usuwamy spacje, myślniki i inne separatory.
+        # Zachowujemy wszystkie litery i cyfry.
+        return "".join(
+            char for char in value.upper()
+            if char.isalnum()
+        )
+
+    # Przygotowujemy numery z formularza do porównania.
+    form_ids_normalized = {
+        normalize_sample_id(sid)
+        for sid in form_ids
+    }
+
+    # Zgłaszamy wyłącznie numery z postanowienia,
+    # których nie ma w formularzu nawet po normalizacji.
+    # W ostrzeżeniach zachowujemy zapis oryginalny.
+    only_post = sorted({
+        sid for sid in post_ids
+        if normalize_sample_id(sid) not in form_ids_normalized
+    }) if form_ids else []
+
     if only_post:
         warnings.append("Postanowienie zawiera dodatkowe/inne numery próbek: " + ", ".join(only_post))
     if not form_ids:
