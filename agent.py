@@ -212,6 +212,10 @@ def save_current_form():
         evidence = st.session_state.evidence
         if 0 <= index < len(evidence):
             item = evidence[index]
+            # Pomiary niestandardowe zapisuje osobny formularz.
+            # Nie wolno nadpisywać ich danymi standardowych widgetów.
+            if item.get("category") == "inne":
+                return
             measurement = dict(item.get("measurement", {}))
             if item.get("category") == "krzaki":
                 for widget_key, field in (
@@ -1819,45 +1823,140 @@ elif st.session_state.step == 4:
     # Nietypowe dowody — bez automatycznego formularza pomiarów
     # ---------------------------------------------------------
 
-    if item.get("category") in ("inne", ""):
+    # ---------------------------------------------------------
+    # Nietypowe dowody — indywidualne parametry pomiarowe
+    # ---------------------------------------------------------
 
-        st.warning(
-            "Ten dowód nie ma standardowej kategorii pomiarowej. "
-            "Wymaga indywidualnego opracowania."
-        )
+    if item.get("category") == "inne":
 
-        # Pokazujemy dane dowodu, aby było jasne,
-        # którego materiału dotyczy ostrzeżenie.
+        st.info("Indywidualne dane pomiarowe")
+
         st.write("**Numer dowodu:**", item.get("number", "—"))
-        st.write("**Rodzaj materiału:**", item.get("materialType") or "—")
+        st.write("**Materiał:**", item.get("materialType") or "—")
         st.write("**Opis:**", item.get("description") or "—")
 
-        # Nie zatwierdzamy pomiarów i nie przypisujemy
-        # nietypowemu materiałowi standardowego schematu.
-        col_back, col_next = st.columns(2)
+        # Wczytujemy wcześniej zapisane pomiary danego dowodu.
+        previous = item.get("measurement") or {}
 
-        with col_back:
-            if st.button("← Edytuj dowód", key="unusual_back"):
-                st.session_state.evidence_index = index
-                st.session_state.step = 2
-                save_progress()
-                st.rerun()
+        # Przygotowujemy tabelę wartości do edycji.
+        rows = previous.get("customParameters") or [
+            {"parametr": "", "wartosc": "", "jednostka": ""}
+        ]
 
-        with col_next:
-            if index < len(evidence) - 1:
-                if st.button("Pomiń pomiary →", key="unusual_skip"):
-                    # Przechodzimy dalej, ale pomiary tego dowodu
-                    # pozostają niezatwierdzone.
+        with st.form(f"custom_measurement_form_{index}"):
+
+            st.markdown("**Parametry badania**")
+
+            # Użytkownik może dodawać i usuwać dowolne wiersze.
+            edited = st.data_editor(
+                rows,
+                num_rows="dynamic",
+                hide_index=True,
+                use_container_width=True,
+                column_config={
+                    "parametr": st.column_config.TextColumn(
+                        "Parametr", required=True
+                    ),
+                    "wartosc": st.column_config.TextColumn(
+                        "Wartość", required=True
+                    ),
+                    "jednostka": st.column_config.TextColumn(
+                        "Jednostka"
+                    ),
+                },
+                key=f"custom_parameters_{index}"
+            )
+
+            # Dodatkowy opis pozwala zapisać wyniki jakościowe.
+            notes = st.text_area(
+                "Uwagi / interpretacja wyników",
+                value=previous.get("notes", ""),
+                height=130
+            )
+
+            # Zatwierdzenie musi być świadomą decyzją użytkownika.
+            confirmed = st.checkbox(
+                "Potwierdzam poprawność wprowadzonych danych"
+            )
+
+            submitted = st.form_submit_button(
+                "Zapisz i zatwierdź pomiary",
+                type="primary"
+            )
+
+        if submitted:
+
+            parameters = []
+            incomplete = False
+
+            # Usuwamy wyłącznie całkowicie puste wiersze.
+            for row in edited:
+                name = str(row.get("parametr") or "").strip()
+                value = str(row.get("wartosc") or "").strip()
+                unit = str(row.get("jednostka") or "").strip()
+
+                if not name and not value and not unit:
+                    continue
+
+                # Nie zapisujemy parametrów bez nazwy lub wartości.
+                if not name or not value:
+                    incomplete = True
+                    continue
+
+                parameters.append({
+                    "parametr": name,
+                    "wartosc": value,
+                    "jednostka": unit
+                })
+
+            if incomplete:
+                st.error("Uzupełnij nazwę i wartość każdego parametru.")
+
+            elif not parameters and not notes.strip():
+                st.error("Wprowadź przynajmniej jeden wynik lub opis.")
+
+            elif not confirmed:
+                st.warning("Potwierdź poprawność danych.")
+
+            else:
+                # Zapisujemy indywidualne pomiary.
+                # Nie przypisujemy im standardowego schematu.
+                measurement = {
+                    "mode": "custom",
+                    "customParameters": parameters,
+                    "notes": notes.strip(),
+                    "approved": True
+                }
+
+                # Istniejąca funkcja zapisuje dane w JSON sprawy.
+                save_measurement(index, measurement)
+
+                # Przechodzimy do kolejnego dowodu, jeżeli istnieje.
+                if index < len(evidence) - 1:
                     st.session_state.measurement_index += 1
                     save_progress()
                     st.rerun()
-            else:
-                st.info(
-                    "Ostatni dowód wymaga indywidualnego opracowania. "
-                    "Etap pomiarów pozostaje nieukończony."
-                )
+                else:
+                    st.success("Zapisano ostatni dowód.")
 
-        # Zatrzymujemy renderowanie standardowego formularza.
+        # Powrót do edycji dowodu.
+        if st.button("← Edytuj dowód", key=f"custom_back_{index}"):
+            st.session_state.evidence_index = index
+            st.session_state.step = 2
+            save_progress()
+            st.rerun()
+
+        # Nie pokazujemy standardowego formularza.
+        st.stop()
+
+    # Brak kategorii nadal blokuje zatwierdzenie pomiarów.
+    if not item.get("category"):
+        st.warning("Najpierw wybierz kategorię dowodu.")
+        if st.button("← Edytuj dowód", key=f"missing_category_{index}"):
+            st.session_state.evidence_index = index
+            st.session_state.step = 2
+            save_progress()
+            st.rerun()
         st.stop()
 
     # Pobieramy wcześniej zapisane dane pomiarowe.
