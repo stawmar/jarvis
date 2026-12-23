@@ -272,6 +272,7 @@ def clear_case_widgets():
         "concentration_",
         "tested_",
         "evidence_material_",
+        "jarvis_questions_editor_",
     )
 
     for key in list(st.session_state.keys()):
@@ -304,6 +305,13 @@ def load_case_data(case_file):
             or case_data.get("case", "")
     )
     st.session_state.questions = case_data.get("questions", "")
+
+    # Odtwarzamy sformatowane pytania.
+    # Starsze sprawy korzystają z dotychczasowego pola.
+    st.session_state.questions_markdown = (
+            case_data.get("questionsMarkdown")
+            or case_data.get("questions", "")
+    )
 
     st.session_state.evidence = case_data.get("evidence", [])
 
@@ -352,6 +360,10 @@ def save_case_data():
         "case_markdown", ""
     )
     case_data["questions"] = st.session_state.get("questions", "")
+    # Zapisujemy pytania z zachowaniem formatowania.
+    case_data["questionsMarkdown"] = st.session_state.get(
+        "questions_markdown", ""
+    )
     case_data["evidence"] = st.session_state.evidence
 
     # Zachowujemy próbki i ostrzeżenia przy każdym zapisie sprawy.
@@ -1158,7 +1170,43 @@ if st.session_state.step == 1:
         else:
             st.warning("Najpierw utwórz sprawę, aby zapisać opis.")
 
-    questions = st.text_area("Pytania", key="form_questions", height=220)
+    # Zachowujemy dotychczasową treść dla zgodności ze starszymi sprawami.
+    questions = st.session_state.get("questions", "")
+
+    st.markdown("**Pytania do biegłego**")
+
+    # Edytor wizualny z obsługą list, pogrubienia i kursywy.
+    questions_result = st_tui_editor(
+        initial_value=st.session_state.get(
+            "questions_markdown", questions
+        ),
+        height="350px",
+        initial_edit_type="wysiwyg",
+        theme="dark",
+        usage_statistics=False,
+        key=f"jarvis_questions_editor_{st.session_state.case_id}",
+    )
+
+    # Odczytujemy treść Markdown z odpowiedzi komponentu.
+    content = (
+        questions_result.get("content")
+        if isinstance(questions_result, dict)
+        else None
+    )
+
+    if isinstance(content, dict):
+        markdown_value = content.get("markdown")
+
+        if isinstance(markdown_value, str):
+            st.session_state.questions_markdown = markdown_value
+
+    # Umożliwiamy zapis bez opuszczania formularza.
+    if st.button("Zapisz pytania", key="save_questions_markdown"):
+        if st.session_state.get("case_file"):
+            save_current_form()
+            st.success("Pytania zapisano w JSON sprawy.")
+        else:
+            st.warning("Najpierw utwórz sprawę.")
 
     # ---------------------------------------------------------
     # Próbki biologiczne
@@ -1404,7 +1452,10 @@ if st.session_state.step == 1:
             case_data["internalNumber"] = internal_number
             case_data["forWhom"] = for_whom
             case_data["case"] = case_description
-            case_data["questions"] = questions
+            # Zapis pytań sformatowanych przy przejściu dalej.
+            case_data["questionsMarkdown"] = st.session_state.get(
+                "questions_markdown", ""
+            )
 
             # Zapisujemy sformatowaną treść także przy przejściu dalej.
             case_data["caseMarkdown"] = st.session_state.get(
