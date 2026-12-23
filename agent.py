@@ -199,6 +199,12 @@ def save_current_form():
                 item["category"] = category
             if description is not None:
                 item["description"] = description
+            # Zachowujemy zmianę materiału również przy nawigacji bocznej.
+            material = st.session_state.get(f"evidence_material_{index}")
+
+            if material is not None and item.get("materialType", "") != material.strip():
+                item["materialType"] = material.strip()
+                item["approved"] = False
             save_case_data()
 
     elif step == 4:
@@ -261,6 +267,7 @@ def clear_case_widgets():
         "gross_weight_",
         "concentration_",
         "tested_",
+        "evidence_material_",
     )
 
     for key in list(st.session_state.keys()):
@@ -1271,6 +1278,75 @@ if st.session_state.step == 1:
                 f"{issue.get('message', 'Wymagana weryfikacja')}"
             )
 
+    # ---------------------------------------------------------
+    # Ręczne dodawanie dowodów rzeczowych
+    # ---------------------------------------------------------
+
+    with st.expander("➕ Dodaj dowód rzeczowy ręcznie"):
+
+        # Formularz grupuje pola i zapisuje je dopiero po zatwierdzeniu.
+        with st.form("manual_evidence_form", clear_on_submit=True):
+
+            manual_number = st.text_input("Numer dowodu")
+
+            # Dowód może mieć dowolny rodzaj materiału.
+            # Nie wymuszamy kategorii susz/amfa/dop.
+            manual_material = st.text_input(
+                "Rodzaj materiału",
+                placeholder="Np. popłuczyny, tabletki"
+            )
+
+            manual_description = st.text_area(
+                "Opis dowodu",
+                height=120
+            )
+
+            submitted = st.form_submit_button(
+                "Dodaj dowód",
+                type="primary"
+            )
+
+        if submitted:
+
+            # Wymagamy wcześniejszego utworzenia sprawy.
+            if not st.session_state.get("case_file"):
+                st.error("Najpierw utwórz i zapisz sprawę.")
+
+            elif not manual_number.strip():
+                st.error("Podaj numer dowodu.")
+
+            else:
+                evidence = st.session_state.setdefault("evidence", [])
+
+                # Nie dopuszczamy przypadkowego powtórzenia numeru.
+                duplicate = any(
+                    str(item.get("number", "")).strip() == manual_number.strip()
+                    for item in evidence
+                )
+
+                if duplicate:
+                    st.warning("Dowód o tym numerze już istnieje.")
+
+                else:
+                    # Nowy dowód pozostaje niezatwierdzony.
+                    evidence.append({
+                        "number": manual_number.strip(),
+                        "category": "",
+                        "materialType": manual_material.strip(),
+                        "description": manual_description.strip(),
+                        "source": "manual",
+                        "approved": False
+                    })
+
+                    # Zapisujemy bieżące dane formularza i listę
+                    # dowodów do istniejącego JSON-a sprawy.
+                    save_current_form()
+
+                    st.success(
+                        f"Dodano dowód nr {manual_number.strip()}. "
+                        "Wymaga weryfikacji."
+                    )
+
     st.divider()
 
     # Na pierwszym ekranie nie ma dokąd się cofnąć.
@@ -1465,7 +1541,8 @@ elif st.session_state.step == 2:
         "mdma",
         "flaszki",
         "burn",
-        "proch"
+        "proch",
+        "inne"
     ]
 
     current_category = (
@@ -1482,6 +1559,22 @@ elif st.session_state.step == 2:
         ),
         key=f"evidence_category_{index}"
     )
+
+    # Dla kategorii "inne" oraz dowodów dodanych ręcznie
+    # wyświetlamy dodatkowe pole rodzaju materiału.
+    if category == "inne" or item.get("source") == "manual":
+
+        material_type = st.text_input(
+            "Rodzaj materiału",
+            value=item.get("materialType", ""),
+            placeholder="Np. popłuczyny, tabletki, płyn",
+            key=f"evidence_material_{index}"
+        )
+
+    else:
+        # Dla standardowych dowodów nie pokazujemy
+        # dodatkowego pola, ale zachowujemy dotychczasową wartość.
+        material_type = item.get("materialType", "")
 
     description = st.text_area(
         "Opis dowodu",
@@ -1551,6 +1644,8 @@ elif st.session_state.step == 2:
             item["number"] = number
             item["category"] = category
             item["description"] = description
+            # Zachowujemy nazwę nietypowego materiału w JSON-ie.
+            item["materialType"] = material_type.strip()
             item["approved"] = True
 
             # Aktualizujemy JSON.
