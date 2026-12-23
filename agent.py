@@ -1815,6 +1815,51 @@ elif st.session_state.step == 4:
     index = st.session_state.measurement_index
     item = evidence[index]
 
+    # ---------------------------------------------------------
+    # Nietypowe dowody — bez automatycznego formularza pomiarów
+    # ---------------------------------------------------------
+
+    if item.get("category") in ("inne", ""):
+
+        st.warning(
+            "Ten dowód nie ma standardowej kategorii pomiarowej. "
+            "Wymaga indywidualnego opracowania."
+        )
+
+        # Pokazujemy dane dowodu, aby było jasne,
+        # którego materiału dotyczy ostrzeżenie.
+        st.write("**Numer dowodu:**", item.get("number", "—"))
+        st.write("**Rodzaj materiału:**", item.get("materialType") or "—")
+        st.write("**Opis:**", item.get("description") or "—")
+
+        # Nie zatwierdzamy pomiarów i nie przypisujemy
+        # nietypowemu materiałowi standardowego schematu.
+        col_back, col_next = st.columns(2)
+
+        with col_back:
+            if st.button("← Edytuj dowód", key="unusual_back"):
+                st.session_state.evidence_index = index
+                st.session_state.step = 2
+                save_progress()
+                st.rerun()
+
+        with col_next:
+            if index < len(evidence) - 1:
+                if st.button("Pomiń pomiary →", key="unusual_skip"):
+                    # Przechodzimy dalej, ale pomiary tego dowodu
+                    # pozostają niezatwierdzone.
+                    st.session_state.measurement_index += 1
+                    save_progress()
+                    st.rerun()
+            else:
+                st.info(
+                    "Ostatni dowód wymaga indywidualnego opracowania. "
+                    "Etap pomiarów pozostaje nieukończony."
+                )
+
+        # Zatrzymujemy renderowanie standardowego formularza.
+        st.stop()
+
     # Pobieramy wcześniej zapisane dane pomiarowe.
     # Przy pierwszej wizycie na tym dowodzie będzie to pusty słownik
     measurement = item.get("measurement", {})
